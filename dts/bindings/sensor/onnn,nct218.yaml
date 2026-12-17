@@ -1,0 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
+description: onsemi NCT218 local and remote temperature monitor
+compatible: "onnn,nct218"
+include: i2c-device.yaml

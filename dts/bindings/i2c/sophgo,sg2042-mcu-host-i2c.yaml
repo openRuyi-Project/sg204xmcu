@@ -1,0 +1,19 @@
+# SPDX-License-Identifier: Apache-2.0
+description: GD32E503 host target on I2C0 or I2C2
+compatible: "sophgo,sg2042-mcu-host-i2c"
+include: [base.yaml, reset-device.yaml]
+properties:
+  clock-frequency:
+    type: int
+    required: true
+    description: Host bus frequency in Hz
+  reg:
+    required: true
+  interrupts:
+    required: true
+  interrupt-names:
+    required: true
+  clocks:
+    required: true
+  resets:
+    required: true

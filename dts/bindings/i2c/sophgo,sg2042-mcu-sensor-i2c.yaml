@@ -1,0 +1,20 @@
+# SPDX-License-Identifier: Apache-2.0
+description: |
+  GD32E503 I2C1 controller that the SG2042 firmware polls for its
+  temperature monitor. The SCL and SDA GPIOs are used to free a bus
+  that a target holds low.
+compatible: "sophgo,sg2042-mcu-sensor-i2c"
+include: [i2c-controller.yaml, pinctrl-device.yaml, reset-device.yaml]
+properties:
+  reg:
+    required: true
+  pinctrl-0:
+    required: true
+  pinctrl-names:
+    required: true
+  scl-gpios:
+    type: phandle-array
+    required: true
+  sda-gpios:
+    type: phandle-array
+    required: true

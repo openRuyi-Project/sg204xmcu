@@ -1,0 +1,122 @@
+# SPDX-License-Identifier: Apache-2.0
+
+description: SG2042 host power sequencer
+compatible: "sophgo,sg2042-mcu-power"
+include: base.yaml
+
+properties:
+  evb-power-ok-gpios:
+    type: phandle-array
+    required: true
+    description: Active-low ATX power-good input on EVB v1
+  evb-ddr01-good-gpios:
+    type: phandle-array
+    required: true
+    description: DDR channels 0 and 1 VDDQ power-good input on EVB v1
+  evb-ddr23-good-gpios:
+    type: phandle-array
+    required: true
+    description: DDR channels 2 and 3 VDDQ power-good input on EVB v1
+  atx-on-gpios:
+    type: phandle-array
+    required: true
+    description: ATX supply enable on Pioneer
+  vdd-3v3-gpios:
+    type: phandle-array
+    required: true
+    description: 3.3 V rail enable
+  vddio18-gpios:
+    type: phandle-array
+    required: true
+    description: 1.8 V I/O rail enable
+  vddc-gpios:
+    type: phandle-array
+    required: true
+    description: Core rail enable
+  vddc-good-gpios:
+    type: phandle-array
+    required: true
+    description: Core power-good input
+  vddio33-gpios:
+    type: phandle-array
+    required: true
+    description: 3.3 V I/O rail enable
+  ddr-vdd-gpios:
+    type: phandle-array
+    required: true
+    description: DDR 0.8 V rail enable
+  pcie-digital-gpios:
+    type: phandle-array
+    required: true
+    description: PCIe digital rail enable
+  pll-gpios:
+    type: phandle-array
+    required: true
+    description: PLL rail enable
+  pcie-analog-gpios:
+    type: phandle-array
+    required: true
+    description: PCIe 1.8 V rail enable
+  ddr-vdd-good-gpios:
+    type: phandle-array
+    required: true
+    description: DDR 0.8 V power-good input
+  ddr01-vpp-gpios:
+    type: phandle-array
+    required: true
+    description: DDR channels 0 and 1 programming supply enable
+  ddr23-vpp-gpios:
+    type: phandle-array
+    required: true
+    description: DDR channels 2 and 3 programming supply enable
+  ddr01-vddq-gpios:
+    type: phandle-array
+    required: true
+    description: DDR channels 0 and 1 I/O supply enable
+  ddr23-vddq-gpios:
+    type: phandle-array
+    required: true
+    description: DDR channels 2 and 3 I/O supply enable
+  ddr01-vtt-gpios:
+    type: phandle-array
+    required: true
+    description: DDR channels 0 and 1 termination supply enable
+  ddr23-vtt-gpios:
+    type: phandle-array
+    required: true
+    description: DDR channels 2 and 3 termination supply enable
+  vqps18-gpios:
+    type: phandle-array
+    required: true
+    description: VQPS18 rail enable
+  host-reset-gpios:
+    type: phandle-array
+    required: true
+    description: Host system reset
+  host-power-button-gpios:
+    type: phandle-array
+    required: true
+    description: Soft power-button output to the host
+  host-reset-button-gpios:
+    type: phandle-array
+    required: true
+    description: Soft reset-button output to the host
+  power-key-gpios:
+    type: phandle-array
+    required: true
+    description: Front-panel power button input
+  reset-key-gpios:
+    type: phandle-array
+    required: true
+    description: Front-panel reset button input
+  power-led-gpios:
+    type: phandle-array
+    required: true
+    description: Front-panel power LED
+  status-led-gpios:
+    type: phandle-array
+    required: true
+    description: MCU status LED
+  boot-select-gpios:
+    type: phandle-array
+    description: Drive low to boot the RISC-V application processors.

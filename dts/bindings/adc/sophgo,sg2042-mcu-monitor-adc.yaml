@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: Apache-2.0
+description: GD32E503 ADC0 for SG2042 board identification and power rail measurements
+compatible: "sophgo,sg2042-mcu-monitor-adc"
+include: [base.yaml, pinctrl-device.yaml, reset-device.yaml]
+properties:
+  reg:
+    required: true
+  clocks:
+    required: true
+  pinctrl-0:
+    required: true
+  pinctrl-names:
+    required: true
