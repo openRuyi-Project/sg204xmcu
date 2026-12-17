@@ -1,0 +1,10 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+sample:
+  name: SOPHGO SG2042 management MCU
+tests:
+  sample.boards.sophgo.sg2042_mcu:
+    build_only: true
+    platform_allow: sg2042_mcu
+    tags: power
