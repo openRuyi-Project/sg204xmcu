@@ -12,11 +12,13 @@ COMMON := $(ROOT)/common/boot.c $(ROOT)/common/update_log.c $(ROOT)/common/image
 	$(ROOT)/common/crc32.c $(ROOT)/tests/host/flash_sim.c
 
 .PHONY: check clean
+APP := $(ROOT)/tests/host/target.c $(ROOT)/src/flash_window.c $(ROOT)/src/update.c
 APP_CFLAGS := -I$(ROOT)/tests/host/shim -I$(ROOT)/src
 
-TESTS := $(OUT)/test_boot $(OUT)/test_identify $(OUT)/check_package
+TESTS := $(OUT)/test_boot $(OUT)/test_regs $(OUT)/test_identify $(OUT)/check_package
 check: $(TESTS) $(OUT)/fixtures/a.bin
 	$(OUT)/test_boot $(OUT)/fixtures
+	$(OUT)/test_regs $(OUT)/fixtures
 	$(OUT)/test_identify
 ifneq ($(PACKAGE),)
 	$(OUT)/check_package $(PACKAGE)
@@ -28,6 +30,11 @@ $(OUT)/fixtures/a.bin: $(ROOT)/tests/host/make_fixtures.py $(ROOT)/scripts/mkpac
 $(OUT)/test_boot: $(ROOT)/tests/host/test_boot.c $(COMMON) $(wildcard $(ROOT)/common/*.h)
 	@mkdir -p $(OUT)
 	$(CC) $(CFLAGS) -o $@ $(filter %.c,$^)
+
+$(OUT)/test_regs: $(ROOT)/tests/host/test_regs.c $(APP) $(COMMON) $(wildcard $(ROOT)/common/*.h) \
+		$(ROOT)/src/host_regs.c $(wildcard $(ROOT)/src/*.h) $(wildcard $(ROOT)/tests/host/*.h)
+	@mkdir -p $(OUT)
+	$(CC) $(CFLAGS) $(APP_CFLAGS) -o $@ $(ROOT)/tests/host/test_regs.c $(APP) $(COMMON)
 
 $(OUT)/test_identify: $(ROOT)/tests/host/test_identify.c $(ROOT)/src/identify.c \
 		$(ROOT)/src/identify.h $(ROOT)/src/sensors.h
