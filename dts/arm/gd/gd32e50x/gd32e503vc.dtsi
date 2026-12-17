@@ -1,0 +1,24 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+
+#include <mem.h>
+#include <arm/gd/gd32e50x/gd32e50x.dtsi>
+
+&flash0 {
+	reg = <0x08000000 DT_SIZE_K(256)>;
+	ranges = <0x0 0x08000000 DT_SIZE_K(256)>;
+};
+
+&sram0 {
+	reg = <0x20000000 DT_SIZE_K(96)>;
+};
+
+/ {
+	soc {
+		adc0: adc@40012400 {
+			reg = <0x40012400 0x400>;
+			clocks = <&cctl GD32_CLOCK_ADC0>;
+			resets = <&rctl GD32_RESET_ADC0>;
+			status = "disabled";
+		};
+	};
+};

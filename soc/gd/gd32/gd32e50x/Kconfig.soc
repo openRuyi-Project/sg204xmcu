@@ -10,9 +10,14 @@ config SOC_SERIES_GD32E50X
 config SOC_SERIES
 	default "gd32e50x" if SOC_SERIES_GD32E50X
 
+config SOC_GD32E503
+	bool
+	select SOC_SERIES_GD32E50X
+
 config SOC_GD32E507
 	bool
 	select SOC_SERIES_GD32E50X
 
 config SOC
+	default "gd32e503" if SOC_GD32E503
 	default "gd32e507" if SOC_GD32E507

@@ -45,7 +45,11 @@ endif()
 # GD32E50X series HAL public headers require extra definitions
 if(${CONFIG_SOC_SERIES_GD32E50X})
   zephyr_compile_definitions(GD32E50X)
-  if(${CONFIG_SOC_GD32E507})
+  if(CONFIG_SOC_GD32E503)
+    zephyr_compile_definitions(GD32E50X_HD)
+    # Select the HAL startup path that multiplies IRC8M / 2 by 45.
+    zephyr_library_compile_definitions(__SYSTEM_CLOCK_180M_PLL_IRC8M=180000000)
+  elseif(CONFIG_SOC_GD32E507)
     zephyr_compile_definitions(GD32E50X_CL)
   endif()
 endif()
