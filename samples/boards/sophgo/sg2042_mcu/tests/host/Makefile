@@ -15,11 +15,12 @@ COMMON := $(ROOT)/common/boot.c $(ROOT)/common/update_log.c $(ROOT)/common/image
 APP := $(ROOT)/tests/host/target.c $(ROOT)/src/flash_window.c $(ROOT)/src/update.c
 APP_CFLAGS := -I$(ROOT)/tests/host/shim -I$(ROOT)/src
 
-TESTS := $(OUT)/test_boot $(OUT)/test_regs $(OUT)/test_identify $(OUT)/check_package
+TESTS := $(OUT)/test_boot $(OUT)/test_regs $(OUT)/test_identify $(OUT)/test_host $(OUT)/check_package
 check: $(TESTS) $(OUT)/fixtures/a.bin
 	$(OUT)/test_boot $(OUT)/fixtures
 	$(OUT)/test_regs $(OUT)/fixtures
 	$(OUT)/test_identify
+	$(OUT)/test_host
 ifneq ($(PACKAGE),)
 	$(OUT)/check_package $(PACKAGE)
 endif
@@ -40,6 +41,11 @@ $(OUT)/test_identify: $(ROOT)/tests/host/test_identify.c $(ROOT)/src/identify.c 
 		$(ROOT)/src/identify.h $(ROOT)/src/sensors.h
 	@mkdir -p $(OUT)
 	$(CC) $(CFLAGS) $(APP_CFLAGS) -o $@ $(filter %.c,$^)
+
+$(OUT)/test_host: $(ROOT)/tests/host/test_host.c $(ROOT)/src/host.c $(ROOT)/src/host.h \
+		$(wildcard $(ROOT)/tests/host/shim/*.h $(ROOT)/tests/host/shim/zephyr/*.h)
+	@mkdir -p $(OUT)
+	$(CC) $(CFLAGS) $(APP_CFLAGS) -o $@ $<
 
 $(OUT)/check_package: $(ROOT)/tests/host/check_package.c $(COMMON) $(wildcard $(ROOT)/common/*.h) $(ROOT)/VERSION
 	@mkdir -p $(OUT)
