@@ -1,0 +1,6 @@
+board:
+  name: sg2042_mcu
+  full_name: SOPHGO SG2042 management MCU
+  vendor: sophgo
+  socs:
+    - name: gd32e503

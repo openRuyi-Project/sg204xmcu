@@ -1,0 +1,37 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+
+#include <zephyr/dt-bindings/gpio/gpio.h>
+
+/ {
+	sg2042_power: power-sequencer {
+		compatible = "sophgo,sg2042-mcu-power";
+		evb-power-ok-gpios = <&gpioe 14 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)>;
+		evb-ddr01-good-gpios = <&gpioc 6 (GPIO_ACTIVE_HIGH | GPIO_PULL_UP)>;
+		evb-ddr23-good-gpios = <&gpiod 15 (GPIO_ACTIVE_HIGH | GPIO_PULL_UP)>;
+		atx-on-gpios = <&gpioc 12 (GPIO_ACTIVE_HIGH)>;
+		vdd-3v3-gpios = <&gpiod 8 (GPIO_ACTIVE_HIGH)>;
+		vddio18-gpios = <&gpioe 5 (GPIO_ACTIVE_HIGH)>;
+		vddc-gpios = <&gpioa 12 (GPIO_ACTIVE_HIGH)>;
+		vddc-good-gpios = <&gpiob 13 (GPIO_ACTIVE_HIGH | GPIO_PULL_UP)>;
+		vddio33-gpios = <&gpioa 10 (GPIO_ACTIVE_HIGH)>;
+		ddr-vdd-gpios = <&gpioa 11 (GPIO_ACTIVE_HIGH)>;
+		pcie-digital-gpios = <&gpioe 3 (GPIO_ACTIVE_HIGH)>;
+		pll-gpios = <&gpioe 4 (GPIO_ACTIVE_HIGH)>;
+		pcie-analog-gpios = <&gpioe 2 (GPIO_ACTIVE_HIGH)>;
+		ddr-vdd-good-gpios = <&gpiob 12 (GPIO_ACTIVE_HIGH | GPIO_PULL_UP)>;
+		ddr01-vpp-gpios = <&gpioa 9 (GPIO_ACTIVE_HIGH)>;
+		ddr23-vpp-gpios = <&gpiod 14 (GPIO_ACTIVE_HIGH)>;
+		ddr01-vddq-gpios = <&gpioc 8 (GPIO_ACTIVE_HIGH)>;
+		ddr23-vddq-gpios = <&gpioc 7 (GPIO_ACTIVE_HIGH)>;
+		ddr01-vtt-gpios = <&gpiob 15 (GPIO_ACTIVE_HIGH)>;
+		ddr23-vtt-gpios = <&gpiob 14 (GPIO_ACTIVE_HIGH)>;
+		vqps18-gpios = <&gpiod 11 (GPIO_ACTIVE_HIGH)>;
+		host-reset-gpios = <&gpioe 6 (GPIO_ACTIVE_LOW)>;
+		host-power-button-gpios = <&gpiob 3 (GPIO_ACTIVE_HIGH)>;
+		host-reset-button-gpios = <&gpiob 4 (GPIO_ACTIVE_HIGH)>;
+		power-key-gpios = <&gpioe 7 (GPIO_ACTIVE_HIGH | GPIO_PULL_UP)>;
+		reset-key-gpios = <&gpioe 8 (GPIO_ACTIVE_HIGH | GPIO_PULL_UP)>;
+		power-led-gpios = <&gpioe 11 (GPIO_ACTIVE_HIGH)>;
+		status-led-gpios = <&gpioa 15 (GPIO_ACTIVE_HIGH)>;
+	};
+};

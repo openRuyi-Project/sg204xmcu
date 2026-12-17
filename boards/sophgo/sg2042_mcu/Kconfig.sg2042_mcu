@@ -1,0 +1,6 @@
+# SPDX-License-Identifier: Apache-2.0
+config BOARD_SG2042_MCU
+	select SOC_GD32E503
+	select USE_GD32_GPIO
+	select USE_GD32_I2C
+	select USE_GD32_RCU

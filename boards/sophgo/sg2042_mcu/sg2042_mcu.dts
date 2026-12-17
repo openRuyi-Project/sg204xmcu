@@ -1,0 +1,144 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/dts-v1/;
+
+#include <arm/gd/gd32e50x/gd32e503vc.dtsi>
+#include <dt-bindings/pinctrl/gd32e507v(e-c)xx-pinctrl.h>
+#include "sg2042-power.dtsi"
+
+/ {
+	model = "SOPHGO SG2042 management MCU";
+	compatible = "sophgo,sg2042-mcu";
+
+	chosen {
+		zephyr,sram = &sram0;
+		zephyr,flash = &flash0;
+		zephyr,code-partition = &slot0_partition;
+		zephyr,console = &usart1;
+		zephyr,shell-uart = &usart1;
+	};
+};
+
+/* The layout must match common/layout.h. */
+&flash0 {
+	partitions {
+		compatible = "fixed-partitions";
+		#address-cells = <1>;
+		#size-cells = <1>;
+
+		boot_partition: partition@0 {
+			label = "bootloader";
+			reg = <0x00000000 DT_SIZE_K(8)>;
+			read-only;
+		};
+
+		update_log_partition: partition@2000 {
+			label = "update-log";
+			reg = <0x00002000 DT_SIZE_K(16)>;
+		};
+
+		scratch_partition: partition@6000 {
+			label = "image-scratch";
+			reg = <0x00006000 DT_SIZE_K(8)>;
+		};
+
+		slot0_partition: partition@8000 {
+			label = "image-0";
+			reg = <0x00008000 DT_SIZE_K(96)>;
+		};
+
+		slot1_partition: partition@20000 {
+			label = "image-1";
+			reg = <0x00020000 DT_SIZE_K(128)>;
+		};
+	};
+};
+
+&gpioa {
+	status = "okay";
+};
+
+&gpiob {
+	status = "okay";
+};
+
+&gpioc {
+	status = "okay";
+};
+
+&gpiod {
+	status = "okay";
+};
+
+&gpioe {
+	status = "okay";
+};
+
+&pinctrl {
+	console_default: console-default {
+		group1 {
+			pinmux = <USART1_TX_PD5_RMP>, <USART1_RX_PD6_RMP>;
+		};
+	};
+
+	i2c1_default: i2c1-default {
+		group1 {
+			pinmux = <I2C1_SCL_PB10>, <I2C1_SDA_PB11>;
+			drive-open-drain;
+		};
+	};
+
+	adc_default: adc-default {
+		group1 {
+			pinmux = <ADC01_IN0_PA0>, <ADC01_IN1_PA1>, <ADC01_IN2_PA2>,
+				<ADC01_IN3_PA3>, <ADC01_IN4_PA4>, <ADC01_IN5_PA5>,
+				<ADC01_IN6_PA6>, <ADC01_IN7_PA7>, <ADC01_IN8_PB0>,
+				<ADC01_IN9_PB1>, <ADC01_IN10_PC0>, <ADC01_IN11_PC1>,
+				<ADC01_IN12_PC2>, <ADC01_IN13_PC3>, <ADC01_IN14_PC4>,
+				<ADC01_IN15_PC5>;
+		};
+	};
+};
+
+&usart1 {
+	status = "okay";
+	current-speed = <115200>;
+	pinctrl-0 = <&console_default>;
+	pinctrl-names = "default";
+};
+
+/* The PA3 board ID selects one of the two host targets at startup. */
+&i2c0 {
+	compatible = "sophgo,sg2042-mcu-host-i2c";
+	status = "okay";
+};
+
+&i2c1 {
+	compatible = "sophgo,sg2042-mcu-sensor-i2c";
+	status = "okay";
+	pinctrl-0 = <&i2c1_default>;
+	pinctrl-names = "default";
+	scl-gpios = <&gpiob 10 (GPIO_ACTIVE_HIGH | GPIO_OPEN_DRAIN)>;
+	sda-gpios = <&gpiob 11 (GPIO_ACTIVE_HIGH | GPIO_OPEN_DRAIN)>;
+
+	tempmon: temperature-sensor@4c {
+		compatible = "onnn,nct218";
+		reg = <0x4c>;
+	};
+};
+
+&i2c2 {
+	compatible = "sophgo,sg2042-mcu-host-i2c";
+	status = "okay";
+};
+
+&adc0 {
+	compatible = "sophgo,sg2042-mcu-monitor-adc";
+	pinctrl-0 = <&adc_default>;
+	pinctrl-names = "default";
+	status = "okay";
+};
+
+&sg2042_power {
+	boot-select-gpios = <&gpiod 10 GPIO_ACTIVE_HIGH>;
+};
