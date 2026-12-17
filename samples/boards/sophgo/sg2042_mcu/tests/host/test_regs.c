@@ -32,7 +32,8 @@ static int failures;
 	} \
 } while (0)
 
-static uint8_t pkg_a[PMCU_PACKAGE_SIZE];
+static uint8_t pkg_a[PMCU_PACKAGE_SIZE], pkg_b[PMCU_PACKAGE_SIZE];
+static uint8_t pkg_c[PMCU_PACKAGE_SIZE];
 
 static void load_file(const char *dir, const char *name, uint8_t *buf)
 {
@@ -245,6 +246,499 @@ static void test_transfers(void)
 	CHECK(target_read_byte(0x65) == 1 && target_read_byte(0x66) == 90);
 }
 
+static void put_offset(uint32_t off)
+{
+	uint8_t be[4] = { off >> 24, off >> 16, off >> 8, off };
+
+	target_write(FW_REG_OFFSET, be, 4);
+}
+
+/* Program one 128-byte block as mcu-util does, in 32-byte writes. */
+static void put_block(uint32_t off, const uint8_t *data)
+{
+	put_offset(off);
+	for (int i = 0; i < 128; i += 32) {
+		target_write((uint8_t)(FW_REG_DATA + i), data + i, 32);
+	}
+}
+
+static void upload(const uint8_t *pkg, uint32_t from, uint32_t to)
+{
+	target_write_byte(FW_REG_CMD, FW_CMD_UNLOCK);
+	for (uint32_t off = from & ~(PMCU_PAGE_SIZE - 1); off < to; off += PMCU_PAGE_SIZE) {
+		put_offset(off);
+		target_write_byte(FW_REG_CMD, FW_CMD_ERASE);
+	}
+	for (uint32_t off = from; off < to; off += 128) {
+		put_block(off, pkg + off);
+	}
+	target_write_byte(FW_REG_CMD, FW_CMD_LOCK);
+}
+
+static void test_aborted_flash_commands(void)
+{
+	uint8_t cmd = FW_CMD_UNLOCK;
+
+	fresh_board();
+	target_write_aborted(FW_REG_CMD, &cmd, 1);
+	CHECK(!fw_window_unlocked());
+	target_write_byte(FW_REG_CMD, FW_CMD_UNLOCK);
+	sim_load(PMCU_STAGING_OFFSET, pkg_b, PMCU_PACKAGE_SIZE);
+	put_offset(0);
+	cmd = FW_CMD_ERASE;
+	target_write_aborted(FW_REG_CMD, &cmd, 1);
+	cmd = FW_CMD_LOCK;
+	target_write_aborted(FW_REG_CMD, &cmd, 1);
+	shim_run_work();
+	CHECK(fw_window_unlocked());
+	CHECK(!memcmp(sim_flash + PMCU_STAGING_OFFSET, pkg_b, PMCU_PACKAGE_SIZE));
+	CHECK(target_read_byte(0x00) == SG2042_PIONEER && fw_window_unlocked());
+}
+
+static void test_flash_window(void)
+{
+	uint8_t buf[128], block[128];
+	struct sg2042_update_status st;
+
+	fresh_board();
+	/* Writes need the unlock command. */
+	put_offset(0);
+	target_write_byte(FW_REG_CMD, FW_CMD_ERASE);
+	memset(block, 0x5a, sizeof(block));
+	put_block(0x100, block);
+	CHECK(sim_flash[PMCU_STAGING_OFFSET + 0x100] == 0xff);
+
+	/* The host sees only the staging slot. */
+	target_write_byte(FW_REG_CMD, FW_CMD_UNLOCK);
+	put_offset(0);
+	target_write_byte(FW_REG_CMD, FW_CMD_ERASE);
+	put_block(0x100, block);
+	put_offset(0x100);
+	target_read(FW_REG_DATA, buf, 32);
+	CHECK(!memcmp(buf, block, 32));
+	CHECK(sim_flash[PMCU_STAGING_OFFSET + 0x100] == 0x5a);
+	CHECK(!memcmp(sim_flash, pkg_a, PMCU_PACKAGE_SIZE));
+	/* Erase is ignored outside the window and off page boundaries. */
+	put_offset(0x100);
+	target_write_byte(FW_REG_CMD, FW_CMD_ERASE);
+	CHECK(sim_flash[PMCU_STAGING_OFFSET + 0x100] == 0x5a);
+	put_offset(PMCU_PACKAGE_SIZE);
+	target_write_byte(FW_REG_CMD, FW_CMD_ERASE);
+	put_offset(0x20000);
+	target_read(FW_REG_DATA, buf, 4);
+	CHECK(buf[0] == 0xff && buf[3] == 0xff);
+	/* A block that ends with a bus error is not programmed. */
+	put_offset(0x200);
+	target_write(FW_REG_DATA, block, 32);
+	target_write(FW_REG_DATA + 32, block, 32);
+	target_write(FW_REG_DATA + 64, block, 32);
+	target_write_aborted(FW_REG_DATA + 96, block, 32);
+	target_write_byte(0x65, 2);
+	CHECK(sim_flash[PMCU_STAGING_OFFSET + 0x200] == 0xff);
+	target_write_byte(FW_REG_CMD, FW_CMD_LOCK);
+	shim_run_work();
+	sg2042_update_get_status(&st);
+	CHECK(!st.upload_open && st.staged_result != PMCU_IMAGE_OK);
+	CHECK(st.log.kind == PMCU_IDLE);
+}
+
+/* True when the staging slot holds the application of pkg. */
+static int holds_staged(const uint8_t *pkg)
+{
+	return !memcmp(sim_flash + PMCU_STAGING_OFFSET + PMCU_APP_OFFSET, pkg + PMCU_APP_OFFSET,
+		       PMCU_PACKAGE_SIZE - PMCU_APP_OFFSET);
+}
+
+static void reboot_board(void)
+{
+	sim_arm(0, NULL);
+	CHECK(pmcu_boot() == 0);
+	memset(&model, 0, sizeof(model));
+	target_init();
+}
+
+static void test_update(void)
+{
+	static jmp_buf env;
+	struct sg2042_update_status st;
+	struct pmcu_state log;
+
+	fresh_board();
+	shim_reboot_jump = &env;
+	/* Same order as "mcu-util upgrade-full". */
+	upload(pkg_b, 0, PMCU_PACKAGE_SIZE);
+	CHECK(!memcmp(sim_flash + PMCU_STAGING_OFFSET, pkg_b, PMCU_PACKAGE_SIZE));
+	CHECK(!memcmp(sim_flash, pkg_a, PMCU_PACKAGE_SIZE));
+	shim_run_work();
+	sg2042_update_get_status(&st);
+	CHECK(st.staged_result == PMCU_IMAGE_OK && st.staged.version == 10);
+	CHECK(st.log.kind == PMCU_PENDING && st.log.value == st.staged.crc);
+	CHECK(model.power_on == 1);
+
+	/* REG_CMD 0x08 arms the install. A normal power-off installs it. */
+	target_write_byte(0x03, 0x08);
+	shim_run_work();
+	CHECK(sg2042_update_is_armed());
+	CHECK(model.reboots == 0 && model.power_on == 1);
+	if (setjmp(env) == 0) {
+		target_write_byte(0x03, 0x02);
+		shim_run_work();
+	}
+	CHECK(model.reboots == 1 && model.power_on == 0);
+	pmcu_log_read(&log);
+	CHECK(log.kind == PMCU_PENDING && (log.flags & PMCU_FLAG_HOST_OFF));
+
+	/* The bootloader installs it. The host stays off on this boot. */
+	reboot_board();
+	CHECK(!memcmp(sim_flash + PMCU_APP_OFFSET, pkg_b + PMCU_APP_OFFSET,
+		      PMCU_FWINFO_OFFSET - PMCU_APP_OFFSET));
+	CHECK(sg2042_update_start_mode() == SG2042_START_MANUAL);
+	sg2042_update_get_status(&st);
+	CHECK(st.at_boot.kind == PMCU_TRIAL && st.running.version == 10);
+	CHECK(st.staged_result == PMCU_IMAGE_OK && st.staged.version == 9);
+	CHECK(target_read_byte(0x01) == 10);
+	/* Keep the rollback image until confirmation runs. */
+	shim_uptime_ms += 9999;
+	shim_run_work();
+	sg2042_update_get_status(&st);
+	CHECK(st.log.kind == PMCU_TRIAL && st.staged_result == PMCU_IMAGE_OK);
+	shim_uptime_ms++;
+	shim_run_work();
+	pmcu_log_read(&log);
+	CHECK(log.kind == PMCU_CONFIRMED);
+	/* Check the console snapshot before a flash lock refreshes it. */
+	sg2042_update_get_status(&st);
+	CHECK(st.log.kind == PMCU_CONFIRMED && st.running.version == 10);
+	CHECK(st.staged_result == PMCU_IMAGE_NO_FWINFO);
+	CHECK(st.staged.version == 0 && st.staged.crc == 0 && st.staged.size == 0);
+	CHECK(pmcu_image_check(PMCU_STAGING, NULL) == st.staged_result);
+	/* A lock command must not make the previous image pending again. */
+	target_write_byte(FW_REG_CMD, FW_CMD_UNLOCK);
+	target_write_byte(FW_REG_CMD, FW_CMD_LOCK);
+	shim_run_work();
+	pmcu_log_read(&log);
+	CHECK(log.kind == PMCU_CONFIRMED);
+	CHECK(pmcu_image_check(PMCU_STAGING, NULL) != PMCU_IMAGE_OK);
+	reboot_board();
+	CHECK(sg2042_update_start_mode() == SG2042_START_AUTO);
+
+	/* Arming an update without a staged package cannot install anything. */
+	model.power_on = 1;
+	target_write_byte(0x03, 0x08);
+	shim_run_work();
+	if (setjmp(env) == 0) {
+		target_write_byte(0x03, 0x07);
+		shim_run_work();
+	}
+	CHECK(model.reboots == 0);
+	CHECK(model.power_off_calls == 1);
+	pmcu_log_read(&log);
+	CHECK(log.kind == PMCU_CONFIRMED);
+}
+
+static void test_update_reboot(void)
+{
+	static jmp_buf env;
+	struct sg2042_update_status st;
+	struct pmcu_state log;
+
+	fresh_board();
+	shim_reboot_jump = &env;
+	/* Same order as "mcu-util upgrade": fwinfo page, application, fwinfo. */
+	target_write_byte(FW_REG_CMD, FW_CMD_UNLOCK);
+	put_offset(0x1e000);
+	target_write_byte(FW_REG_CMD, FW_CMD_ERASE);
+	for (uint32_t off = 0x8000; off < 0x8000 + 0x18000 - 0x2000; off += PMCU_PAGE_SIZE) {
+		put_offset(off);
+		target_write_byte(FW_REG_CMD, FW_CMD_ERASE);
+	}
+	for (uint32_t off = 0x8000; off < PMCU_FWINFO_OFFSET; off += 128) {
+		put_block(off, pkg_b + off);
+	}
+	put_block(PMCU_FWINFO_OFFSET, pkg_b + PMCU_FWINFO_OFFSET);
+	target_write_byte(FW_REG_CMD, FW_CMD_LOCK);
+	shim_run_work();
+	pmcu_log_read(&log);
+	CHECK(log.kind == PMCU_PENDING);
+
+	/* A reboot command installs the update and powers the host on. */
+	target_write_byte(0x03, 0x08);
+	if (setjmp(env) == 0) {
+		target_write_byte(0x03, 0x07);
+		shim_run_work();
+	}
+	CHECK(model.reboots == 1);
+	pmcu_log_read(&log);
+	CHECK(log.kind == PMCU_PENDING && !(log.flags & PMCU_FLAG_HOST_OFF));
+	reboot_board();
+	CHECK(sg2042_update_start_mode() == SG2042_START_WHEN_COOL);
+
+	/* A reset before confirmation restores the previous image. */
+	reboot_board();
+	pmcu_log_read(&log);
+	CHECK(log.kind == PMCU_REVERTED);
+	CHECK(!memcmp(sim_flash + PMCU_APP_OFFSET, pkg_a + PMCU_APP_OFFSET,
+		      PMCU_FWINFO_OFFSET - PMCU_APP_OFFSET));
+	/* The rejected image left in staging is retired at startup. */
+	CHECK(pmcu_image_check(PMCU_STAGING, NULL) != PMCU_IMAGE_OK);
+	sg2042_update_get_status(&st);
+	CHECK(st.staged_result == PMCU_IMAGE_NO_FWINFO);
+	CHECK(st.staged.version == 0 && st.staged.crc == 0 && st.staged.size == 0);
+}
+
+static void test_upload_during_trial(void)
+{
+	static jmp_buf env;
+	struct pmcu_state log;
+	uint8_t buf[4];
+
+	fresh_board();
+	shim_reboot_jump = &env;
+	upload(pkg_b, 0, PMCU_PACKAGE_SIZE);
+	shim_run_work();
+	if (setjmp(env) == 0) {
+		target_write_byte(0x03, 0x08);
+		target_write_byte(0x03, 0x07);
+		shim_run_work();
+	}
+	reboot_board();
+	/* Before the confirmation the staging slot keeps the previous image. */
+	upload(pkg_b, 0, PMCU_PACKAGE_SIZE);
+	shim_run_work();
+	CHECK(holds_staged(pkg_a));
+	put_offset(0);
+	target_read(FW_REG_DATA, buf, 4);
+	CHECK(buf[0] == 0xff && buf[3] == 0xff);
+	pmcu_log_read(&log);
+	CHECK(log.kind == PMCU_TRIAL);
+	/* A lock command alone does not make the previous image pending. */
+	target_write_byte(FW_REG_CMD, FW_CMD_LOCK);
+	shim_run_work();
+	pmcu_log_read(&log);
+	CHECK(log.kind == PMCU_TRIAL);
+	/* A reset now still restores the previous image. */
+	reboot_board();
+	pmcu_log_read(&log);
+	CHECK(log.kind == PMCU_REVERTED);
+	CHECK(!memcmp(sim_flash + PMCU_APP_OFFSET, pkg_a + PMCU_APP_OFFSET,
+		      PMCU_FWINFO_OFFSET - PMCU_APP_OFFSET));
+}
+
+static void test_unfinished_swap(void)
+{
+	struct pmcu_state state = { .kind = PMCU_INSTALL, .step = PMCU_SWAP_STEPS };
+	struct sg2042_update_status st;
+
+	/* An older bootloader could start the primary image before recording
+	 * the trial. Preserve the other slot for the next boot.
+	 */
+	fresh_board();
+	sim_load(PMCU_STAGING_OFFSET, pkg_b, PMCU_PACKAGE_SIZE);
+	CHECK(pmcu_log_append(&state) == 0);
+	target_init();
+	target_write_byte(FW_REG_CMD, FW_CMD_UNLOCK);
+	sg2042_update_get_status(&st);
+	CHECK(!st.upload_open && holds_staged(pkg_b));
+	target_write_byte(FW_REG_CMD, FW_CMD_LOCK);
+	shim_run_work();
+	pmcu_log_read(&state);
+	CHECK(state.kind == PMCU_INSTALL && state.step == PMCU_SWAP_STEPS);
+}
+
+static void test_failed_retirement(void)
+{
+	struct sg2042_update_status st;
+
+	fresh_board();
+	upload(pkg_b, 0, PMCU_PACKAGE_SIZE);
+	shim_run_work();
+	reboot_board();
+	/* Persist confirmation, then fail the erase of the previous image. */
+	sim_arm(2, NULL);
+	shim_uptime_ms += 10000;
+	shim_run_work();
+	CHECK(sim_ops == 2);
+	target_write_byte(FW_REG_CMD, FW_CMD_UNLOCK);
+	target_write_byte(FW_REG_CMD, FW_CMD_LOCK);
+	shim_run_work();
+	sg2042_update_get_status(&st);
+	CHECK(st.log.kind == PMCU_CONFIRMED && st.running.version == 10);
+	CHECK(st.staged_result == PMCU_IMAGE_OK && st.staged.version == 9);
+
+	/* Restarting retries the erase without reinstalling the old image. */
+	reboot_board();
+	sg2042_update_get_status(&st);
+	CHECK(st.log.kind == PMCU_CONFIRMED && st.running.version == 10);
+	CHECK(st.staged_result == PMCU_IMAGE_NO_FWINFO);
+	upload(pkg_a, 0, PMCU_PACKAGE_SIZE);
+	shim_run_work();
+	sg2042_update_get_status(&st);
+	CHECK(st.log.kind == PMCU_PENDING && st.staged.version == 9);
+}
+
+static void test_upload_after_confirm(void)
+{
+	static jmp_buf env;
+	struct pmcu_state log;
+
+	fresh_board();
+	shim_reboot_jump = &env;
+	upload(pkg_b, 0, PMCU_PACKAGE_SIZE);
+	shim_run_work();
+	if (setjmp(env) == 0) {
+		target_write_byte(0x03, 0x08);
+		target_write_byte(0x03, 0x07);
+		shim_run_work();
+	}
+	reboot_board();
+	shim_uptime_ms += 10000;
+	shim_run_work();
+	pmcu_log_read(&log);
+	CHECK(log.kind == PMCU_CONFIRMED);
+	/* After the confirmation the host can upload again. */
+	upload(pkg_a, 0, PMCU_PACKAGE_SIZE);
+	shim_run_work();
+	CHECK(holds_staged(pkg_a));
+	pmcu_log_read(&log);
+	CHECK(log.kind == PMCU_PENDING);
+}
+
+static void test_pending_crc_mismatch(void)
+{
+	struct sg2042_update_status st;
+
+	fresh_board();
+	upload(pkg_b, 0, PMCU_PACKAGE_SIZE);
+	shim_run_work();
+	sg2042_update_get_status(&st);
+	CHECK(sg2042_update_matches(&st.log, &st.staged));
+
+	/* The old record survived cancellation. Fail the replacement
+	 * record after the host has changed the contents of the slot.
+	 */
+	sim_load(PMCU_STAGING_OFFSET, pkg_c, PMCU_PACKAGE_SIZE);
+	sim_arm(1, NULL);
+	target_write_byte(FW_REG_CMD, FW_CMD_LOCK);
+	shim_run_work();
+	sg2042_update_get_status(&st);
+	CHECK(st.log.kind == PMCU_PENDING && st.staged_result == PMCU_IMAGE_OK);
+	CHECK(!sg2042_update_matches(&st.log, &st.staged));
+	CHECK(sg2042_update_install(false) == -ENOENT);
+	CHECK(model.power_on && !model.reboots);
+}
+
+static void test_cancel_write_error(void)
+{
+	struct pmcu_state log;
+
+	fresh_board();
+	upload(pkg_b, 0, PMCU_PACKAGE_SIZE);
+	shim_run_work();
+	pmcu_log_read(&log);
+	CHECK(log.kind == PMCU_PENDING);
+	/* Fail the first cancellation record before the next upload has
+	 * overwritten any bytes in the staging slot.
+	 */
+	sim_arm(1, NULL);
+	target_write_byte(FW_REG_CMD, FW_CMD_UNLOCK);
+	shim_run_work();
+	pmcu_log_read(&log);
+	CHECK(log.kind == PMCU_IDLE);
+	reboot_board();
+	CHECK(target_read_byte(0x01) == 9);
+}
+
+static void test_upload_cancels_pending(void)
+{
+	static jmp_buf env;
+	struct sg2042_update_status st;
+	struct pmcu_state log;
+
+	fresh_board();
+	shim_reboot_jump = &env;
+	upload(pkg_b, 0, PMCU_PACKAGE_SIZE);
+	shim_run_work();
+	target_write_byte(0x03, 0x08);
+	shim_run_work();
+	CHECK(sg2042_update_is_armed());
+
+	/* "mcu-util upgrade-full" erases the slot, locks, unlocks again and
+	 * stops in the middle of the program step.
+	 */
+	target_write_byte(FW_REG_CMD, FW_CMD_UNLOCK);
+	for (uint32_t off = 0; off < PMCU_PACKAGE_SIZE; off += PMCU_PAGE_SIZE) {
+		put_offset(off);
+		target_write_byte(FW_REG_CMD, FW_CMD_ERASE);
+	}
+	target_write_byte(FW_REG_CMD, FW_CMD_LOCK);
+	shim_run_work();
+	sg2042_update_get_status(&st);
+	CHECK(st.staged_result == PMCU_IMAGE_NO_FWINFO);
+	CHECK(st.log.kind == PMCU_IDLE && !st.armed);
+	target_write_byte(FW_REG_CMD, FW_CMD_UNLOCK);
+	for (uint32_t off = 0; off < 0x4000; off += 128) {
+		put_block(off, pkg_a + off);
+	}
+	shim_run_work();
+	sg2042_update_get_status(&st);
+	CHECK(st.upload_open && st.log.kind == PMCU_IDLE && !st.armed);
+	pmcu_log_read(&log);
+	CHECK(log.kind == PMCU_IDLE);
+	/* A power-off does not try to install. */
+	if (setjmp(env) == 0) {
+		target_write_byte(0x03, 0x02);
+		shim_run_work();
+	}
+	CHECK(model.reboots == 0 && model.power_off_calls == 1);
+	reboot_board();
+	pmcu_log_read(&log);
+	CHECK(log.kind == PMCU_IDLE);
+	CHECK(!memcmp(sim_flash + PMCU_APP_OFFSET, pkg_a + PMCU_APP_OFFSET,
+		      PMCU_PACKAGE_SIZE - PMCU_APP_OFFSET));
+	sg2042_update_get_status(&st);
+	CHECK(!st.upload_open && st.staged_result == PMCU_IMAGE_NO_FWINFO);
+
+	/* An unlock alone cancels the pending install, even before any
+	 * erase. The next lock checks the slot again.
+	 */
+	upload(pkg_b, 0, PMCU_PACKAGE_SIZE);
+	shim_run_work();
+	target_write_byte(0x03, 0x08);
+	target_write_byte(FW_REG_CMD, FW_CMD_UNLOCK);
+	shim_run_work();
+	sg2042_update_get_status(&st);
+	CHECK(st.upload_open && st.log.kind == PMCU_IDLE && !st.armed);
+	if (setjmp(env) == 0) {
+		target_write_byte(0x03, 0x07);
+		shim_run_work();
+	}
+	CHECK(model.reboots == 0);
+	target_write_byte(FW_REG_CMD, FW_CMD_LOCK);
+	shim_run_work();
+	sg2042_update_get_status(&st);
+	CHECK(!st.upload_open && st.log.kind == PMCU_PENDING && !st.armed);
+
+	/* An upload of the running firmware leaves nothing to install. */
+	upload(pkg_a, 0, PMCU_PACKAGE_SIZE);
+	shim_run_work();
+	sg2042_update_get_status(&st);
+	CHECK(st.staged_result == PMCU_IMAGE_OK && st.staged.crc == st.running.crc);
+	CHECK(st.log.kind == PMCU_IDLE);
+
+	/* A complete upload makes the package pending again. */
+	upload(pkg_b, 0, PMCU_PACKAGE_SIZE);
+	shim_run_work();
+	target_write_byte(0x03, 0x08);
+	if (setjmp(env) == 0) {
+		target_write_byte(0x03, 0x07);
+		shim_run_work();
+	}
+	CHECK(model.reboots == 1);
+	reboot_board();
+	CHECK(!memcmp(sim_flash + PMCU_APP_OFFSET, pkg_b + PMCU_APP_OFFSET,
+		      PMCU_FWINFO_OFFSET - PMCU_APP_OFFSET));
+}
+
 int main(int argc, char **argv)
 {
 	if (argc != 2) {
@@ -252,6 +746,8 @@ int main(int argc, char **argv)
 		return 2;
 	}
 	load_file(argv[1], "a.bin", pkg_a);
+	load_file(argv[1], "b.bin", pkg_b);
+	load_file(argv[1], "c.bin", pkg_c);
 	test_identity();
 	test_evb_identity();
 	test_policy_registers();
@@ -259,6 +755,17 @@ int main(int argc, char **argv)
 	test_temperatures();
 	test_repower();
 	test_transfers();
+	test_aborted_flash_commands();
+	test_flash_window();
+	test_update();
+	test_update_reboot();
+	test_upload_during_trial();
+	test_unfinished_swap();
+	test_failed_retirement();
+	test_upload_after_confirm();
+	test_cancel_write_error();
+	test_pending_crc_mismatch();
+	test_upload_cancels_pending();
 	if (failures) {
 		fprintf(stderr, "test_regs: %d failures\n", failures);
 		return 1;
