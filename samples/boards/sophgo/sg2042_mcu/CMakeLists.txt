@@ -15,6 +15,7 @@ target_sources(app PRIVATE
   src/sensor_bus.c
   src/flash_window.c
   src/update.c
+  src/console_update.c
   common/crc32.c
   common/gd32_flash.c
   common/image.c
