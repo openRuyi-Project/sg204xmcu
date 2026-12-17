@@ -1,0 +1,59 @@
+# SPDX-License-Identifier: Apache-2.0
+name: SG2042 MCU firmware
+
+on:
+  push:
+    branches: [ruyi]
+    tags: ['sg2042-v[0-9]+']
+  pull_request:
+    branches: [ruyi]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: zephyr
+          persist-credentials: false
+
+      - name: Set up the Zephyr workspace
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            device-tree-compiler gcc-arm-none-eabi libnewlib-arm-none-eabi \
+            gperf ninja-build python3-venv
+          python3 -m venv .venv
+          source .venv/bin/activate
+          python -m pip install west==1.5.0
+          west init -l zephyr
+          west update --narrow -o=--depth=1 cmsis cmsis_6 hal_gigadevice
+          python -m pip install -r zephyr/scripts/requirements-base.txt
+
+      - name: Build the SG2042 MCU image
+        env:
+          ZEPHYR_TOOLCHAIN_VARIANT: cross-compile
+          CROSS_COMPILE: /usr/bin/arm-none-eabi-
+        run: |
+          source .venv/bin/activate
+          west build -b sg2042_mcu zephyr/samples/boards/sophgo/sg2042_mcu -- \
+            -DSYSROOT_DIR=/usr/lib/arm-none-eabi/newlib
+
+      - name: Test and checksum the complete image
+        run: |
+          make -C zephyr/samples/boards/sophgo/sg2042_mcu/tests/host check \
+            PACKAGE="$PWD/build/zephyr/sg2042-mcu.bin"
+          cd build/zephyr
+          sha256sum sg2042-mcu.bin > SHA256SUMS
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: sg2042-mcu
+          path: |
+            build/zephyr/sg2042-mcu.bin
+            build/zephyr/SHA256SUMS
+          if-no-files-found: error
