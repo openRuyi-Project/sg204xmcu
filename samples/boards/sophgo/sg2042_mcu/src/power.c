@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: Apache-2.0 */
+#include "host.h"
 #include "power.h"
 
 #include <errno.h>
@@ -141,6 +142,7 @@ static int cut_power(void)
 {
 	int ret;
 
+	sg2042_host_power_off();
 	ret = gpio_pin_set_dt(&host_reset, 1);
 
 	set_power_state(false, false);
@@ -219,7 +221,7 @@ static int release_host(void)
 	if (ret < 0) {
 		return ret;
 	}
-
+	sg2042_host_set_online(true);
 	return gpio_pin_set_dt(&host_reset, 0);
 }
 
@@ -326,7 +328,7 @@ static int operate(enum request req)
 		if (ret < 0) {
 			return ret;
 		}
-
+		sg2042_host_set_online(false);
 		set_power_state(false, false);
 		k_msleep(30);
 		ret = release_host();
@@ -412,6 +414,7 @@ int sg2042_power_soft_reset(void)
 {
 	return request_power(REQ_SOFT_RESET);
 }
+
 
 static void poll_button(struct button *b, bool power, int level, int64_t now)
 {
