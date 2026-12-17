@@ -57,3 +57,29 @@ jobs:
             build/zephyr/sg2042-mcu.bin
             build/zephyr/SHA256SUMS
           if-no-files-found: error
+
+  release:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: sg2042-mcu
+
+      - name: Publish the tagged firmware
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha256sum -c SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" sg2042-mcu.bin SHA256SUMS \
+            --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "SG2042 MCU ${GITHUB_REF_NAME#sg2042-}" \
+            --notes "One image for SOPHGO SG2042 EVB v1 and Milk-V Pioneer.
+
+          To replace the original SOPHGO v8 firmware, use mcu-util upgrade-full or SWD.
+          Keep power connected during the transfer. An interrupted write can require SWD recovery.
+
+          [Installation and recovery]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/samples/boards/sophgo/sg2042_mcu/README.md#installation)"

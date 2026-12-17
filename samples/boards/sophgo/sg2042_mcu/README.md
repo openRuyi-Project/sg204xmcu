@@ -336,3 +336,30 @@ register transfers, the application descriptor and the update log.
 The flash simulator interrupts each bootloader write and erase during
 installation and rollback. It does not simulate power loss during
 application writes.
+
+## Continuous integration and releases
+
+The [SG2042 MCU firmware workflow](../../../../.github/workflows/sg2042-mcu.yml) builds
+the complete image and runs the host tests on pushes to `ruyi`, pull requests
+targeting `ruyi` and manual runs.
+
+To download an unreleased build, open the **Actions** tab. Select a
+successful push to `ruyi`, check the commit ID and download the
+`sg2042-mcu` artifact.
+
+Only tags of the form `sg2042-vX` trigger a firmware release. Before
+tagging, check that `X` matches the major version in [VERSION](VERSION).
+After the tests pass, the workflow publishes `sg2042-mcu.bin` and
+`SHA256SUMS`.
+
+To publish v9, tag the tested commit at the tip of `ruyi`. This example
+starts at the workspace root. It assumes that `origin` points to the
+GitHub repository and `sg2042-v9` is unused.
+
+```sh
+cd zephyr
+git switch ruyi
+git push origin ruyi
+git tag -a sg2042-v9 -m "SG2042 MCU v9"
+git push origin refs/tags/sg2042-v9
+```
